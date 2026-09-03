@@ -1,0 +1,87 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Feedback</title>
+<style>
+  body{font:15px system-ui,sans-serif;margin:0;padding:16px;color:#111;background:#fff;}
+  h3{margin:0 0 12px;}
+  label{display:block;margin:12px 0 4px;font-weight:600;font-size:13px;}
+  select,textarea,input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font:inherit;}
+  textarea{min-height:110px;resize:vertical;}
+  button{margin-top:16px;width:100%;padding:12px;border:none;border-radius:8px;background:#2563eb;color:#fff;font:600 15px system-ui,sans-serif;}
+  #msg{margin-top:10px;font-size:13px;}
+</style>
+</head>
+<body>
+  <h3>Send feedback / request support</h3>
+  <label>What is this about?</label>
+  <select id="category">
+    <option value="Bug/Update">Bug / needs a fix</option>
+    <option value="Change Request">Change to existing feature</option>
+    <option value="Upgrade">Upgrade request</option>
+    <option value="New Service">Subscribe to a new service</option>
+    <option value="Other">Other</option>
+  </select>
+  <label>Describe what you need</label>
+  <textarea id="message" placeholder="Tell us as much detail as you can..."></textarea>
+  <label>Your name</label>
+  <input id="name" type="text" />
+  <label>Your email</label>
+  <input id="email" type="email" />
+  <div id="msg"></div>
+  <button id="submit">Send</button>
+
+<script>
+  // Host app passes these via the WebView URL query string, e.g.
+  // mobile-webview.html?app_id=acme-mobile&api_key=XXX&api_base=https://helpdesk.nishanbc.com&app_version=1.4.2&user_name=John&user_email=john@acme.com
+  var params = new URLSearchParams(window.location.search);
+  var APP_ID = params.get('app_id');
+  var API_KEY = params.get('api_key');
+  var API_BASE = params.get('api_base') || '';
+  document.getElementById('name').value = params.get('user_name') || '';
+  document.getElementById('email').value = params.get('user_email') || '';
+
+  document.getElementById('submit').addEventListener('click', function () {
+    var msgEl = document.getElementById('msg');
+    var message = document.getElementById('message').value.trim();
+    if (!message) { msgEl.style.color = '#b91c1c'; msgEl.textContent = 'Please describe what you need.'; return; }
+    if (!APP_ID || !API_KEY || !API_BASE) { msgEl.style.color = '#b91c1c'; msgEl.textContent = 'Widget misconfigured.'; return; }
+
+    msgEl.style.color = '#333';
+    msgEl.textContent = 'Sending...';
+
+    fetch(API_BASE.replace(/\/$/, '') + '/api/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app_id: APP_ID,
+        api_key: API_KEY,
+        category: document.getElementById('category').value,
+        message: message,
+        contact_name: document.getElementById('name').value.trim(),
+        contact_email: document.getElementById('email').value.trim(),
+        page_url: 'mobile-app://' + APP_ID,
+        app_version: params.get('app_version') || '',
+        device_info: navigator.userAgent,
+      }),
+    })
+      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+      .then(function (res) {
+        if (res.ok) {
+          msgEl.style.color = '#15803d';
+          msgEl.textContent = 'Thanks! Ticket ' + res.data.ticket_id + ' created.';
+        } else {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = res.data.error || 'Something went wrong.';
+        }
+      })
+      .catch(function () {
+        msgEl.style.color = '#b91c1c';
+        msgEl.textContent = 'Network error. Please try again.';
+      });
+  });
+</script>
+</body>
+</html>
