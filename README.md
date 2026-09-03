@@ -7,7 +7,10 @@ app and page they came from.
 ## Structure
 
 - `server/` — Node/Express API. Receives tickets, stores them in SQLite, emails
-  `HELPDESK_INBOX_EMAIL`, optionally posts to Slack/Teams, sends the client a confirmation email.
+  `HELPDESK_INBOX_EMAIL` via Zoho ZeptoMail's HTTP API, optionally posts to Slack/Teams, sends
+  the client a confirmation email.
+  (Email goes through ZeptoMail's HTTPS API rather than SMTP because most PaaS hosts, including
+  Render, block outbound SMTP ports as an anti-spam measure.)
 - `widget/widget.js` — embeddable feedback button + form for **web** client apps (one `<script>` tag).
 - `widget/mobile-webview.html` — same form as a standalone page for **mobile app WebViews**.
 - `dashboard/index.html` — simple admin page to view/triage tickets (login with the admin token).
@@ -18,7 +21,7 @@ app and page they came from.
 cd server
 npm install
 cp .env.example .env
-# edit .env: SMTP creds, HELPDESK_INBOX_EMAIL, ADMIN_TOKEN, optional SLACK_WEBHOOK_URL
+# edit .env: ZeptoMail token/from-email, HELPDESK_INBOX_EMAIL, ADMIN_TOKEN, optional SLACK_WEBHOOK_URL
 npm start
 ```
 

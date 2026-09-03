@@ -1,19 +1,50 @@
-const nodemailer = require('nodemailer');
+// Email is sent via Zoho ZeptoMail's HTTP API (not SMTP) because Render blocks
+// outbound SMTP ports on all its web service plans (common anti-spam measure
+// across most PaaS providers). ZeptoMail sends over HTTPS, so it isn't affected.
+// Docs: https://www.zoho.com/zeptomail/help/api/email-sending.html
 
-const transporter = process.env.SMTP_HOST
-  ? nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: process.env.SMTP_USER
-        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-        : undefined,
-    })
-  : null;
+const ZEPTOMAIL_API_URL = 'https://api.zeptomail.in/v1.1/email'; // use .com instead of .in if your ZeptoMail account is on the .com data center
+
+async function sendViaZeptoMail({ to, toName, subject, html, replyTo }) {
+  const token = process.env.ZEPTOMAIL_TOKEN;
+  const fromEmail = process.env.ZEPTOMAIL_FROM_EMAIL;
+  const fromName = process.env.ZEPTOMAIL_FROM_NAME || 'NBC Helpdesk';
+
+  if (!token || !fromEmail) {
+    console.warn('[notify] ZeptoMail not configured — skipping email. Set ZEPTOMAIL_TOKEN and ZEPTOMAIL_FROM_EMAIL.');
+    return;
+  }
+
+  const body = {
+    from: { address: fromEmail, name: fromName },
+    to: [{ email_address: { address: to, name: toName || to } }],
+    subject,
+    htmlbody: html,
+  };
+  if (replyTo) {
+    body.reply_to = [{ address: replyTo }];
+  }
+
+  const res = await fetch(ZEPTOMAIL_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: token, // ZeptoMail token already includes the "Zoho-enczapikey " prefix
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`ZeptoMail send failed (${res.status}): ${text}`);
+  }
+}
 
 async function sendTicketEmail(ticket, app) {
-  if (!transporter) {
-    console.warn('[notify] SMTP not configured — skipping email. See .env.example');
+  const to = process.env.HELPDESK_INBOX_EMAIL;
+  if (!to) {
+    console.warn('[notify] HELPDESK_INBOX_EMAIL not set — skipping email.');
     return;
   }
   const subject = `[${ticket.category}] ${app.name} — ${ticket.id}`;
@@ -29,20 +60,19 @@ async function sendTicketEmail(ticket, app) {
     <p><b>Device/browser:</b> ${ticket.device_info || 'n/a'}</p>
     <p><b>Received:</b> ${ticket.created_at}</p>
   `;
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to: process.env.HELPDESK_INBOX_EMAIL,
-    replyTo: ticket.contact_email || undefined,
+  await sendViaZeptoMail({
+    to,
     subject,
     html,
+    replyTo: ticket.contact_email || undefined,
   });
 }
 
 async function sendConfirmationEmail(ticket, app) {
-  if (!transporter || !ticket.contact_email) return;
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+  if (!ticket.contact_email) return;
+  await sendViaZeptoMail({
     to: ticket.contact_email,
+    toName: ticket.contact_name,
     subject: `We received your request — ${ticket.id}`,
     html: `<p>Hi ${ticket.contact_name || ''},</p>
       <p>Thanks for reaching out about <b>${app.name}</b>. We've logged your request as ticket <b>${ticket.id}</b> and our team will respond within 24 hours.</p>
