@@ -36,7 +36,7 @@ function Ticket({ order, minutes, settings, move }) {
   return html`<article class="ticket ${tone}">
     <header>
       <b class="number">#${order.number}</b>
-      <span>${SOURCES[order.source].name}</span>
+      <span class="where">${order.source === 'dinein' ? `Table ${order.tableName}` : SOURCES[order.source].name}${order.source === 'party' && order.tableName ? ` · ${order.tableName}` : ''}</span>
       <time>${label} ${minutes} min</time>
     </header>
     <ul>
@@ -46,14 +46,14 @@ function Ticket({ order, minutes, settings, move }) {
     <footer class="row">
       ${back && html`<${Button} class="back" aria-label="Move back" onClick=${() => move(order, back)}>↩<//>`}
       <${Button} class="grow ${order.status === 'cooking' ? 'green' : 'primary'}" onClick=${() => move(order, STATUS[order.status].next, true)}>
-        ${STATUS[order.status].action}
+        ${order.status === 'ready' && order.source === 'dinein' ? 'Served' : STATUS[order.status].action}
       <//>
     </footer>
   </article>`;
 }
 
 export function Kitchen({ me }) {
-  const { data, error, reload } = useData('/orders', 4000);
+  const { data, error, reload } = useData('/orders?view=kitchen', 4000);
   const [sound, setSoundState] = useState(soundOn());
   const seen = useRef(null);
   const offset = useRef(0);

@@ -1,5 +1,5 @@
 // Sign-in, navigation and the app frame.
-import { html, render, useState, useEffect, useRef, api, useData, Toasts, toast, chime, Icon } from './ui.js';
+import { html, render, useState, useEffect, useRef, api, useData, Toasts, toast, chime, go, Icon } from './ui.js';
 import { Home } from './pages/home.js';
 import { Orders, BillSheet } from './pages/orders.js';
 import { NewOrder } from './pages/neworder.js';
@@ -8,6 +8,10 @@ import { Stock } from './pages/stock.js';
 import { Menu } from './pages/menu.js';
 import { Money } from './pages/money.js';
 import { More, Team, Settings, OrderLink } from './pages/more.js';
+import { Floor, Bills } from './pages/pos.js';
+import { Sale } from './pages/sale.js';
+import { Products } from './pages/products.js';
+import { Parties } from './pages/parties.js';
 
 const PAGES = {
   home: Home,
@@ -21,24 +25,54 @@ const PAGES = {
   team: Team,
   settings: Settings,
   link: OrderLink,
+  pos: Floor,
+  sale: Sale,
+  bills: Bills,
+  products: Products,
+  parties: Parties,
 };
 
 const ACCESS = {
   owner: Object.keys(PAGES),
-  counter: ['home', 'orders', 'new', 'kitchen', 'stock', 'menu', 'money', 'more', 'link'],
+  counter: ['home', 'orders', 'new', 'kitchen', 'stock', 'menu', 'money', 'more', 'link', 'parties'],
   kitchen: ['kitchen', 'stock', 'menu', 'more'],
+  cashier: ['pos', 'sale', 'bills', 'parties', 'kitchen', 'stock', 'menu', 'money', 'products', 'more'],
+  waiter: ['pos', 'sale', 'more'],
 };
 
 const NAV = {
-  owner: [['home', 'Home'], ['orders', 'Orders'], ['kitchen', 'Kitchen'], ['stock', 'Stock'], ['more', 'More']],
+  owner: [['home', 'Home'], ['pos', 'Billing'], ['orders', 'Orders'], ['kitchen', 'Kitchen'], ['stock', 'Stock'], ['more', 'More']],
   counter: [['home', 'Home'], ['orders', 'Orders'], ['kitchen', 'Kitchen'], ['stock', 'Stock'], ['more', 'More']],
   kitchen: [['kitchen', 'Kitchen'], ['stock', 'Stock'], ['menu', 'Sold out'], ['more', 'More']],
+  cashier: [['pos', 'Billing'], ['parties', 'Parties'], ['kitchen', 'Kitchen'], ['more', 'More']],
+  waiter: [['pos', 'Tables'], ['more', 'More']],
 };
 
 // Which navigation button to light up on inner screens.
-const PARENT = { new: 'orders', menu: 'more', money: 'more', team: 'more', settings: 'more', link: 'more' };
+const PARENT = {
+  new: 'orders', menu: 'more', money: 'more', team: 'more', settings: 'more', link: 'more',
+  sale: 'pos', bills: 'pos', products: 'more', parties: 'more', stock: 'more',
+};
 
-const pageFromHash = () => location.hash.replace(/^#\/?/, '').split('?')[0];
+const pageFromHash = () => location.hash.replace(/^#\/?/, '');
+
+// Tells a waiter when the kitchen has finished something for one of their tables.
+function WaiterAlerts() {
+  const floor = useData('/pos/floor', 8000);
+  const seen = useRef(null);
+  useEffect(() => {
+    if (!floor.data) return;
+    const ready = floor.data.tables.filter((t) => t.bill?.ready > 0);
+    if (seen.current) {
+      for (const t of ready.filter((x) => !seen.current.has(x.id))) {
+        chime();
+        toast(`Food is ready for table ${t.name}`, { action: 'View', onAction: () => go(`sale?bill=${t.bill.id}`) });
+      }
+    }
+    seen.current = new Set(ready.map((t) => t.id));
+  }, [floor.data]);
+  return null;
+}
 
 function Login({ onDone }) {
   const [pin, setPin] = useState('');
@@ -107,7 +141,10 @@ function Shell({ me, reloadMe }) {
   const [page, setPage] = useState(pageFromHash());
   const [billId, setBillId] = useState(null);
   const allowed = ACCESS[role];
-  const current = allowed.includes(page) ? page : NAV[role][0][0];
+  const [wanted, query = ''] = page.split('?');
+  const current = allowed.includes(wanted) ? wanted : NAV[role][0][0];
+  // A nav button that is on screen lights up itself; otherwise its parent does.
+  const lit = NAV[role].some(([key]) => key === current) ? current : PARENT[current];
   const Page = PAGES[current];
 
   useEffect(() => {
@@ -125,7 +162,7 @@ function Shell({ me, reloadMe }) {
   }, []);
 
   // Online orders need attention whichever screen is open.
-  const watch = useData(role === 'kitchen' ? null : '/home', 15000);
+  const watch = useData(role === 'owner' || role === 'counter' ? '/home' : null, 15000);
   const waiting = watch.data?.open.pending || 0;
   const seen = useRef(null);
   useEffect(() => {
@@ -144,7 +181,7 @@ function Shell({ me, reloadMe }) {
     </header>
     <nav aria-label="Main">
       ${NAV[role].map(([key, label]) => {
-        const on = key === current || PARENT[current] === key;
+        const on = key === lit;
         return html`<a key=${key} href="#/${key}" class=${on ? 'on' : ''} aria-current=${on ? 'page' : undefined}>
           <${Icon} name=${key} />
           <span>${label}</span>
@@ -152,7 +189,8 @@ function Shell({ me, reloadMe }) {
         </a>`;
       })}
     </nav>
-    <main class="page"><${Page} key=${current} me=${me} reloadMe=${reloadMe} /></main>
+    <main class="page"><${Page} key=${page} me=${me} reloadMe=${reloadMe} params=${new URLSearchParams(query)} /></main>
+    ${role === 'waiter' && html`<${WaiterAlerts} />`}
     ${billId && html`<${BillSheet} id=${billId} onClose=${() => setBillId(null)} />`}
   </div>`;
 }

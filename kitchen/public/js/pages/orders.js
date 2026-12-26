@@ -1,12 +1,10 @@
 // Order list, payments and the bill.
 import {
   html, useState, useData, api, attempt, money, niceDay, clockTime, toast, whatsappLink,
-  SOURCES, STATUS, Button, Sheet, Chips, Badge, Empty, Loading,
+  SOURCES, STATUS, PAY_NAMES, Button, Sheet, Chips, Badge, Empty, Loading,
 } from '../ui.js';
 
 export const openBill = (id) => window.dispatchEvent(new CustomEvent('open-bill', { detail: id }));
-
-const PAY_NAMES = { cash: 'Cash', upi: 'UPI', card: 'Card', app: 'Paid in app' };
 
 const setStatus = (order, status) =>
   api(`/orders/${order.id}/status`, { method: 'PATCH', body: { status, from: order.status } });
@@ -116,7 +114,7 @@ function billText(bill) {
   const { order, business, upi } = bill;
   return [
     `*${business.name}*`,
-    `Order #${order.number} · ${niceDay(order.day)}`,
+    `${order.invoiceNo ? `Invoice ${order.invoiceNo} · ` : ''}Order #${order.number} · ${niceDay(order.day)}`,
     '',
     ...order.lines.map((l) => `${l.qty} × ${l.name} — ${money(l.qty * l.price)}`),
     '',
@@ -142,13 +140,14 @@ export function BillSheet({ id, onClose }) {
   };
 
   return html`<${Sheet} title="Bill #${order.number}" onClose=${onClose}>
-    <div class="receipt">
+    <div class="receipt ${business.receiptWidth === 58 ? 'narrow' : ''}">
       <h3>${business.name}</h3>
       <p>${business.address}</p>
       ${business.phone && html`<p>Ph: ${business.phone}</p>`}
       ${business.gstin && html`<p>GSTIN: ${business.gstin}</p>`}
       ${business.fssai && html`<p>FSSAI: ${business.fssai}</p>`}
       <hr />
+      ${order.invoiceNo && html`<p>${business.gstin ? 'Tax invoice' : 'Invoice'} ${order.invoiceNo}</p>`}
       <p>Order #${order.number} · ${sourceName}<br />${niceDay(order.day)}, ${clockTime(order.createdAt)}</p>
       ${order.customerName && html`<p>${order.customerName} ${order.customerPhone}</p>`}
       <hr />

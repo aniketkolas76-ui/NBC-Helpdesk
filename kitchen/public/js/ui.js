@@ -13,7 +13,13 @@ export const SOURCES = {
   swiggy: { name: 'Swiggy', icon: '🛵' },
   zomato: { name: 'Zomato', icon: '🛵' },
   online: { name: 'Online', icon: '🌐' },
+  dinein: { name: 'Dine-in', icon: '🍽️' },
+  takeaway: { name: 'Takeaway', icon: '🥡' },
+  party: { name: 'Party order', icon: '🎉' },
 };
+// Where a kitchen's own orders come from (the ones with their own commission settings).
+export const DIRECT_SOURCES = ['walkin', 'phone', 'whatsapp', 'swiggy', 'zomato', 'online'];
+export const PAY_NAMES = { cash: 'Cash', upi: 'UPI', card: 'Card', app: 'Paid in app' };
 
 export const STATUS = {
   pending: { name: 'Waiting to accept', icon: '✋', tone: 'amber' },
@@ -61,6 +67,15 @@ export const amount = (n) => Number(n).toLocaleString('en-IN', { maximumFraction
 export function niceDay(day, options = { weekday: 'short', day: 'numeric', month: 'short' }) {
   return new Date(`${day}T12:00:00`).toLocaleDateString('en-IN', options);
 }
+
+export const todayIn = (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+export const addDays = (day, n) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+// Which screen, from the part after #/ — and what comes after the ? in it.
+export const go = (to) => (location.hash = `#/${to}`);
 
 export const clockTime = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
@@ -235,6 +250,8 @@ const ICONS = {
   stock: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9',
   menu: 'M4 6h16M4 12h16M4 18h10',
   more: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  pos: 'M5 3h14v18H5zM8 7h8M8 11h2M14 11h2M8 15h2M14 15h2',
+  parties: 'M4 21h16M5 21v-8h14v8M5 16h14M12 13V8M12 8c-2 0-2-3 0-5 2 2 2 5 0 5z',
 };
 
 export const Icon = ({ name }) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;

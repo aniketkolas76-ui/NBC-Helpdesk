@@ -23,6 +23,7 @@ function DishSheet({ dish, brands, items, onClose, reload }) {
   const [form, setForm] = useState({
     name: dish.name || '',
     price: dish.price !== undefined ? String(dish.price / 100) : '',
+    outletPrice: dish.outletPrice != null ? String(dish.outletPrice / 100) : '',
     brandId: dish.brandId || brands[0]?.id,
     category: dish.category || '',
     diet: dish.diet || 'veg',
@@ -53,6 +54,7 @@ function DishSheet({ dish, brands, items, onClose, reload }) {
       ...form,
       brandId: Number(form.brandId),
       price,
+      outletPrice: form.outletPrice === '' ? null : toPaise(form.outletPrice),
       active,
       recipe: filled.map((r) => ({ itemId: Number(r.itemId), qty: stored(r).qty })),
     };
@@ -71,6 +73,9 @@ function DishSheet({ dish, brands, items, onClose, reload }) {
       <${Field} label="Price (₹)"><input type="number" min="0" step="any" inputmode="decimal" value=${form.price} onInput=${set('price')} /><//>
       <${Field} label="Category"><input value=${form.category} maxlength="30" placeholder="e.g. Curries" onInput=${set('category')} /><//>
     </div>
+    <${Field} label="Restaurant price (₹), if different" hint="Leave empty to charge the same price at the table.">
+      <input type="number" min="0" step="any" inputmode="decimal" value=${form.outletPrice} onInput=${set('outletPrice')} />
+    <//>
     <${Field} label="Brand">
       <select value=${form.brandId} onChange=${set('brandId')}>${brands.map((b) => html`<option value=${b.id}>${b.name}</option>`)}</select>
     <//>
@@ -107,16 +112,18 @@ function DishSheet({ dish, brands, items, onClose, reload }) {
   <//>`;
 }
 
+const NEW_BRAND = { name: '', emoji: '🍽️', inRestaurant: true, inDelivery: true };
+
 function BrandSheet({ brands, onClose, reload }) {
-  const [editing, setEditing] = useState({ name: '', emoji: '🍽️' });
+  const [editing, setEditing] = useState(NEW_BRAND);
   const save = async (brand, active = true) => {
-    const body = { name: brand.name, emoji: brand.emoji, active };
+    const body = { name: brand.name, emoji: brand.emoji, inRestaurant: brand.inRestaurant, inDelivery: brand.inDelivery, active };
     const work = brand.id
       ? () => api(`/brands/${brand.id}`, { method: 'PUT', body })
       : () => api('/brands', { method: 'POST', body });
     if (await attempt(work, active ? 'Saved' : 'Brand removed')) {
       await reload();
-      setEditing({ name: '', emoji: '🍽️' });
+      setEditing(NEW_BRAND);
     }
   };
   return html`<${Sheet} title="Brands" onClose=${onClose}>
@@ -132,6 +139,10 @@ function BrandSheet({ brands, onClose, reload }) {
     <${Field} label="Brand name"><input value=${editing.name} maxlength="40" onInput=${(e) => setEditing({ ...editing, name: e.target.value })} /><//>
     <${Chips} label="Brand picture" value=${editing.emoji} onChange=${(emoji) => setEditing({ ...editing, emoji })}
       options=${['🍽️', ...PICTURES.slice(0, 11)].map((p) => ({ value: p, label: p }))} />
+    <div class="row">
+      <${Toggle} on=${editing.inRestaurant} onChange=${(inRestaurant) => setEditing({ ...editing, inRestaurant })} label="Sold in the restaurant" />
+      <${Toggle} on=${editing.inDelivery} onChange=${(inDelivery) => setEditing({ ...editing, inDelivery })} label="Sold for delivery and online" />
+    </div>
     <div class="row">
       <${Button} class="primary grow" onClick=${() => save(editing)}>Save brand<//>
       ${editing.id && brands.length > 1 &&

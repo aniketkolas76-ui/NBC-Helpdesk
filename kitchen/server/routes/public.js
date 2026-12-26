@@ -21,10 +21,10 @@ module.exports = ({ api, db }) => {
 
   api.get('/public/menu', async (req, res) => {
     const s = await openSettings();
-    const brands = await db.query('SELECT id, name, emoji FROM brands WHERE active ORDER BY id');
+    const brands = await db.query('SELECT id, name, emoji FROM brands WHERE active AND in_delivery ORDER BY id');
     const dishes = await db.query(
       `SELECT d.id, d.brand_id AS "brandId", d.name, d.category, d.price, d.diet, d.emoji, d.available
-       FROM dishes d JOIN brands b ON b.id = d.brand_id WHERE d.active AND b.active ORDER BY d.category, d.name`
+       FROM dishes d JOIN brands b ON b.id = d.brand_id WHERE d.active AND b.active AND b.in_delivery ORDER BY d.category, d.name`
     );
     res.json({
       business: { name: s.businessName, address: s.address, phone: s.phone, fssai: s.fssai },

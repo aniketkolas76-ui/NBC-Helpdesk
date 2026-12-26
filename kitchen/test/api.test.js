@@ -79,8 +79,18 @@ test('sample data can fill a real install, with no demo PINs', async () => {
   await bootstrap(fresh, { demo: false, env: { OWNER_PIN: OWNER, SAMPLE_DATA: '1' } });
   const count = async (table) => (await fresh.query(`SELECT COUNT(*) AS n FROM ${table}`))[0].n;
   assert.equal(await count('users'), 1);
-  assert.equal(await count('brands'), 2);
-  assert.equal(await count('dishes'), 12);
+  assert.equal(await count('brands'), 3); // two delivery brands and the dining room
+  assert.equal(await count('dishes'), 22); // 12 delivery, 4 house dishes, 6 shop goods
+  assert.equal(await count('dining_tables'), 8);
+  assert.equal(await count('party_orders'), 2);
+  // Invoice numbers have no gaps.
+  const numbers = (await fresh.query(`SELECT invoice_no FROM bills WHERE invoice_no IS NOT NULL
+    UNION ALL SELECT invoice_no FROM orders WHERE invoice_no IS NOT NULL`)).map((r) => Number(r.invoice_no.split('/')[1]));
+  assert.ok(numbers.length > 20);
+  assert.equal(Math.max(...numbers), numbers.length);
+  // Two tickets on the same day never share a number.
+  const clashes = await fresh.query('SELECT day, number FROM orders GROUP BY day, number HAVING COUNT(*) > 1');
+  assert.deepEqual(clashes, []);
   assert.ok((await count('orders')) > 50);
   assert.equal(await findUserByPin(fresh.query, '111111'), null);
   assert.equal((await findUserByPin(fresh.query, OWNER)).role, 'owner');

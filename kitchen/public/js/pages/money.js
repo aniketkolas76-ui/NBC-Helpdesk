@@ -1,15 +1,8 @@
 // Reports, expenses and closing the day's cash.
 import {
-  html, useState, useData, api, attempt, money, toPaise, niceDay, toast,
-  Button, Chips, Field, Toggle, Empty, Loading,
+  html, useState, useData, api, attempt, money, amount, toPaise, niceDay, toast, addDays, todayIn,
+  PAY_NAMES, Button, Chips, Field, Toggle, Empty, Loading,
 } from '../ui.js';
-
-const addDays = (day, n) => {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
-const todayIn = (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
 const short = (day) => niceDay(day, { day: 'numeric', month: 'short' });
 
 // One series, one colour. Long ranges are grouped into weeks so bars stay readable.
@@ -75,6 +68,29 @@ function RankBars({ title, rows }) {
   </section>`;
 }
 
+// Where each ingredient went, whichever counter sold the food.
+function Usage({ rows }) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const list = all ? rows : rows.slice(0, 8);
+  const cell = (n) => (Math.abs(n) > 0.0005 ? amount(n) : '–');
+  return html`<section class="card">
+    <h3>Where the stock went</h3>
+    <p class="muted">One kitchen, one store room: every sale reduces the same stock.</p>
+    <div class="scroll"><table class="plain">
+      <thead><tr><th>Item</th><th>Delivery</th><th>Restaurant</th><th>Party</th><th>Wasted</th><th>Count change</th><th>In stock</th></tr></thead>
+      <tbody>${list.map(
+        (u) => html`<tr key=${u.id}>
+          <td>${u.name} <small>${u.unit}</small></td>
+          <td>${cell(u.delivery)}</td><td>${cell(u.restaurant)}</td><td>${cell(u.party)}</td><td>${cell(u.wasted)}</td>
+          <td class=${u.counted < 0 ? 'short' : ''}>${cell(u.counted)}</td><td>${amount(u.stock)}</td>
+        </tr>`
+      )}</tbody>
+    </table></div>
+    ${rows.length > 8 && html`<button type="button" class="link" onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show all ${rows.length} items`}</button>`}
+  </section>`;
+}
+
 function Reports({ me }) {
   const today = todayIn(me.settings.timezone);
   const [preset, setPreset] = useState('7');
@@ -122,6 +138,9 @@ function Reports({ me }) {
         </tbody>
       </table>
       <p class="muted">GST collected: ${money(data.tax)} (not counted as income). Stock bought: ${money(data.stockBought)} (counted as a cost when it is used).</p>
+      ${(data.discounts > 0 || data.refunds.count > 0) &&
+      html`<p class="muted">Already taken off sales: discounts ${money(data.discounts)}, returns ${money(data.refunds.amount)} (${data.refunds.count}).</p>`}
+      ${data.packagedSales > 0 && html`<p class="muted">Of the sales, shop products brought in ${money(data.packagedSales)}.</p>`}
       ${data.dishesWithoutRecipe > 0 &&
       html`<p class="banner">⚠ ${data.dishesWithoutRecipe} dish(es) sold have no recipe or cost, so profit looks higher than it is.</p>`}
     </section>
@@ -141,6 +160,35 @@ function Reports({ me }) {
       text: `${d.qty} sold`,
       sub: money(d.sales),
     }))} />`}
+    <${Usage} rows=${data.usage} />
+    ${data.collected.length > 0 &&
+    html`<section class="card">
+      <h3>Money received</h3>
+      <table class="plain">
+        <tbody>${data.collected.map((c) => html`<tr key=${c.method}><td>${PAY_NAMES[c.method]}</td><td>${money(c.amount)}</td></tr>`)}</tbody>
+      </table>
+    </section>`}
+    ${data.gstRates.length > 0 &&
+    html`<section class="card">
+      <h3>GST by rate</h3>
+      <table class="plain">
+        <thead><tr><th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th></tr></thead>
+        <tbody>${data.gstRates.map(
+          (g) => html`<tr key=${g.rate}><td>${g.rate}%</td><td>${money(g.taxable)}</td><td>${money(Math.floor(g.tax / 2))}</td><td>${money(g.tax - Math.floor(g.tax / 2))}</td></tr>`
+        )}</tbody>
+      </table>
+      <p class="muted">Before returns. Credit notes are listed in the invoice download.</p>
+    </section>`}
+    ${data.removed.length > 0 &&
+    html`<section class="card">
+      <h3>Items taken off bills</h3>
+      <ul class="list">${data.removed.map(
+        (r, i) => html`<li key=${i}>
+          <span>${amount(r.qty)} × ${r.name}${r.cooked ? ' (already cooked)' : ''}</span><b>${money(r.amount)}</b>
+          <small>${short(r.day)} · ${r.by}${r.reason ? ` · ${r.reason}` : ''}</small>
+        </li>`
+      )}</ul>
+    </section>`}
     ${data.dayCloses.length > 0 &&
     html`<section class="card">
       <h3>Cash counts</h3>
@@ -152,6 +200,7 @@ function Reports({ me }) {
       </table>
     </section>`}
     <div class="row">
+      <a class="btn" href="/api/export/invoices.csv?${query}" download>⬇ GST invoices (Excel/CSV)</a>
       <a class="btn" href="/api/export/orders.csv?${query}" download>⬇ Orders (Excel/CSV)</a>
       <a class="btn" href="/api/export/expenses.csv?${query}" download>⬇ Expenses (Excel/CSV)</a>
     </div>
@@ -250,6 +299,8 @@ function CloseDay({ me }) {
     <${Field} label="Cash in the drawer at the start (₹)"><input type="number" min="0" step="any" inputmode="decimal" value=${opening} onInput=${(e) => setOpening(e.target.value)} /><//>
     <div class="sum">
       <span>+ Cash sales today</span><span>${money(data.cashSales)}</span>
+      ${(data.cashFrom.restaurant !== 0 || data.cashFrom.party !== 0) &&
+      html`<small>Kitchen ${money(data.cashFrom.kitchen)} · Restaurant ${money(data.cashFrom.restaurant)} · Parties ${money(data.cashFrom.party)}</small><small></small>`}
       <span>− Cash paid out today</span><span>${money(data.cashOut)}</span>
       <b>Should be in drawer</b><b>${money(expected)}</b>
     </div>

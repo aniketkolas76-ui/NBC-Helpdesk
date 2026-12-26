@@ -14,6 +14,7 @@ function parseItem(body) {
     cost: num(body.cost ?? 0, 'Cost'),
     expiry: optionalDate(body.expiry),
     supplierId: optionalId(body.supplierId),
+    packing: Boolean(body.packing),
   };
 }
 
@@ -30,7 +31,7 @@ async function lockItem(q, id) {
 module.exports = ({ api, db, allow }) => {
   const today = async () => todayIn((await getSettings(db.query)).timezone);
 
-  api.get('/stock', allow(), async (req, res) => {
+  api.get('/stock', allow('owner', 'counter', 'kitchen', 'cashier'), async (req, res) => {
     const day = await today();
     const soon = addDays(day, 3);
     const rows = await db.query(
@@ -47,6 +48,7 @@ module.exports = ({ api, db, allow }) => {
       expiry: i.qty > 0 ? i.expiry : null,
       supplierId: i.supplier_id,
       supplierName: i.supplier_name,
+      packing: i.packing,
       low: i.qty <= 0 || (i.min_qty > 0 && i.qty <= i.min_qty),
       expired: i.qty > 0 && i.expiry !== null && i.expiry < day,
       expiring: i.qty > 0 && i.expiry !== null && i.expiry >= day && i.expiry <= soon,
@@ -62,9 +64,9 @@ module.exports = ({ api, db, allow }) => {
     const id = await db.tx(async (q) => {
       await checkSupplier(q, item.supplierId);
       const [row] = await q(
-        `INSERT INTO items (name, unit, qty, min_qty, cost, expiry, supplier_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [item.name, unit, qty, item.minQty, item.cost, item.expiry, item.supplierId]
+        `INSERT INTO items (name, unit, qty, min_qty, cost, expiry, supplier_id, packing)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [item.name, unit, qty, item.minQty, item.cost, item.expiry, item.supplierId, item.packing]
       );
       if (qty > 0) {
         await q(`INSERT INTO stock_moves (item_id, kind, qty, value, day) VALUES ($1,'open',$2,$3,$4)`, [
@@ -80,9 +82,10 @@ module.exports = ({ api, db, allow }) => {
     const item = parseItem(req.body);
     const id = idOf(req);
     await db.tx(async (q) => {
-      await lockItem(q, id);
+      const current = await lockItem(q, id);
       await checkSupplier(q, item.supplierId);
       if (req.body.active === false) {
+        if (current.retail) throw bad('This is a shop product. Remove it under More → Shop products.');
         const used = await q(
           'SELECT d.name FROM recipes r JOIN dishes d ON d.id = r.dish_id WHERE r.item_id = $1 AND d.active LIMIT 4',
           [id]
@@ -91,14 +94,14 @@ module.exports = ({ api, db, allow }) => {
         await q('DELETE FROM recipes WHERE item_id = $1', [id]);
       }
       await q(
-        `UPDATE items SET name=$1, min_qty=$2, cost=$3, expiry=$4, supplier_id=$5, active=$6 WHERE id=$7`,
-        [item.name, item.minQty, item.cost, item.expiry, item.supplierId, req.body.active !== false, id]
+        `UPDATE items SET name=$1, min_qty=$2, cost=$3, expiry=$4, supplier_id=$5, active=$6, packing=$7 WHERE id=$8`,
+        [item.name, item.minQty, item.cost, item.expiry, item.supplierId, req.body.active !== false, item.packing, id]
       );
     });
     res.json({ ok: true });
   });
 
-  api.post('/items/:id/waste', allow(), async (req, res) => {
+  api.post('/items/:id/waste', allow('owner', 'counter', 'kitchen', 'cashier'), async (req, res) => {
     const id = idOf(req);
     const qty = num(req.body.qty, 'Quantity', { min: 0.0001 });
     const note = str(req.body.note, 'Reason', { max: 120 });
@@ -115,7 +118,7 @@ module.exports = ({ api, db, allow }) => {
   });
 
   // "I counted the shelf and there is this much" — records the difference.
-  api.post('/items/:id/count', allow('owner', 'counter'), async (req, res) => {
+  api.post('/items/:id/count', allow('owner', 'counter', 'cashier'), async (req, res) => {
     const id = idOf(req);
     const qty = num(req.body.qty, 'Quantity');
     const note = str(req.body.note, 'Note', { max: 120 });
@@ -131,7 +134,7 @@ module.exports = ({ api, db, allow }) => {
     res.json({ ok: true });
   });
 
-  api.get('/items/:id/history', allow('owner', 'counter'), async (req, res) => {
+  api.get('/items/:id/history', allow('owner', 'counter', 'cashier'), async (req, res) => {
     res.json(
       await db.query(
         `SELECT m.id, m.kind, m.qty, m.value, m.note, m.day, o.number AS "orderNumber"
@@ -142,7 +145,7 @@ module.exports = ({ api, db, allow }) => {
     );
   });
 
-  api.post('/purchases', allow('owner', 'counter'), async (req, res) => {
+  api.post('/purchases', allow('owner', 'counter', 'cashier'), async (req, res) => {
     const supplierId = optionalId(req.body.supplierId);
     const fromCash = Boolean(req.body.fromCash);
     if (!Array.isArray(req.body.lines) || !req.body.lines.length || req.body.lines.length > 60) {
@@ -176,7 +179,7 @@ module.exports = ({ api, db, allow }) => {
     res.status(201).json({ ok: true });
   });
 
-  api.get('/suppliers', allow('owner', 'counter'), async (req, res) => {
+  api.get('/suppliers', allow('owner', 'counter', 'cashier'), async (req, res) => {
     res.json(await db.query('SELECT id, name, phone FROM suppliers WHERE active ORDER BY name'));
   });
 

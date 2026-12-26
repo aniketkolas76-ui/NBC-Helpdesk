@@ -1,6 +1,6 @@
 // Everything else: the "More" tiles, team, settings and the customer order link.
 import {
-  html, useState, useData, api, attempt, toast, whatsappLink, SOURCES,
+  html, useState, useData, api, attempt, toast, whatsappLink, SOURCES, DIRECT_SOURCES,
   Button, Sheet, Chips, Field, Toggle, Badge, Loading,
 } from '../ui.js';
 
@@ -8,16 +8,23 @@ const ROLES = {
   owner: { name: 'Owner', can: 'Everything, including money reports, menu, team and settings.' },
   counter: { name: 'Counter', can: 'Orders, payments, stock, expenses and closing the day.' },
   kitchen: { name: 'Kitchen', can: 'Kitchen screen, sold-out switches and logging waste. No bills, sales figures or customer details.' },
+  cashier: { name: 'Cashier', can: 'Restaurant billing, payments, returns, tables, party orders, shop stock, expenses and closing the day.' },
+  waiter: { name: 'Waiter', can: 'Tables only: take orders, send them to the kitchen and show the bill. No payments or discounts.' },
 };
 
 export function More({ me }) {
   const role = me.user.role;
+  const owner = role === 'owner';
+  const till = role === 'cashier';
   const tiles = [
-    ['menu', '🍛', role === 'owner' ? 'Menu' : 'Sold out', role === 'owner' ? 'Dishes, prices, recipes' : 'Switch dishes on or off', true],
-    ['money', '💰', 'Money', role === 'owner' ? 'Reports, expenses, cash' : 'Expenses and day close', role !== 'kitchen'],
-    ['link', '🔗', 'Order link', 'QR code for customers', role !== 'kitchen'],
-    ['team', '👥', 'Team', 'People and PINs', role === 'owner'],
-    ['settings', '⚙️', 'Settings', 'Business, GST, UPI', role === 'owner'],
+    ['menu', '🍛', owner ? 'Menu' : 'Sold out', owner ? 'Dishes, prices, recipes' : 'Switch dishes on or off', role !== 'waiter'],
+    ['products', '🛍️', 'Shop products', 'Packaged goods and barcodes', owner || till],
+    ['parties', '🎉', 'Party orders', 'Quotes, advances, shopping list', owner || role === 'counter'],
+    ['stock', '📦', 'Stock', 'Purchases and counts', till],
+    ['money', '💰', 'Money', owner ? 'Reports, expenses, cash' : 'Expenses and day close', !['kitchen', 'waiter'].includes(role)],
+    ['link', '🔗', 'Order link', 'QR code for customers', owner || role === 'counter'],
+    ['team', '👥', 'Team', 'People and PINs', owner],
+    ['settings', '⚙️', 'Settings', 'Business, GST, UPI', owner],
   ].filter((t) => t[4]);
   const signOut = async () => {
     await attempt(() => api('/logout', { method: 'POST' }));
@@ -128,11 +135,15 @@ function SettingsForm({ initial, onSaved }) {
       ${input('Your UPI ID (for payment QR codes)', 'upiId', { placeholder: 'name@bank', autocapitalize: 'off' })}
       ${input('GST % (0 if not registered)', 'taxRate', { type: 'number', min: 0, max: 40, step: 'any' })}
       <${Toggle} on=${form.taxIncluded} onChange=${flag('taxIncluded')} label="Menu prices already include GST" />
+      <p class="muted">Applies to food. Shop products have their own GST, included in the MRP.</p>
+      <p class="label">Bill printer paper</p>
+      <${Chips} label="Bill printer paper" value=${Number(form.receiptWidth)} onChange=${flag('receiptWidth')}
+        options=${[{ value: 80, label: '80 mm (wide)' }, { value: 58, label: '58 mm (narrow)' }]} />
     </section>
     <section class="card">
       <h3>Where orders come from</h3>
       <p class="muted">Set the commission from your delivery app contract. Delivery apps usually collect GST themselves; check with your accountant.</p>
-      ${Object.keys(SOURCES).map(
+      ${DIRECT_SOURCES.map(
         (key) => html`<div class="source-row" key=${key}>
           <b>${SOURCES[key].name}</b>
           <label>Commission %

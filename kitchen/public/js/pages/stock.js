@@ -29,6 +29,7 @@ function ItemForm({ item, suppliers, onSaved }) {
     cost: item ? String(Math.round(item.cost) / 100) : '',
     expiry: item?.expiry || '',
     supplierId: item?.supplierId || '',
+    packing: Boolean(item?.packing),
   });
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const body = () => ({
@@ -39,6 +40,7 @@ function ItemForm({ item, suppliers, onSaved }) {
     cost: toPaise(form.cost),
     expiry: form.expiry || null,
     supplierId: Number(form.supplierId) || null,
+    packing: form.packing,
   });
   const save = async (event) => {
     event.preventDefault();
@@ -75,6 +77,8 @@ function ItemForm({ item, suppliers, onSaved }) {
         </select>
       <//>
     </div>
+    <${Toggle} on=${form.packing} onChange=${(packing) => setForm({ ...form, packing })} label="Packing material" />
+    <p class="muted">Turn on for boxes and bags. They are not used up by food served at a table.</p>
     <div class="row">
       <${Button} type="submit" class="primary grow">Save<//>
       ${item && html`<${Button} class="danger" onClick=${remove}>Remove<//>`}
@@ -82,7 +86,7 @@ function ItemForm({ item, suppliers, onSaved }) {
   </form>`;
 }
 
-const MOVE_NAMES = { open: 'Starting stock', buy: 'Bought', use: 'Used', waste: 'Wasted', count: 'Count corrected' };
+const MOVE_NAMES = { open: 'Starting stock', buy: 'Bought', use: 'Used', waste: 'Wasted', count: 'Count corrected', return: 'Returned by customer' };
 
 function History({ item }) {
   const { data } = useData(`/items/${item.id}/history`);
@@ -101,6 +105,7 @@ function History({ item }) {
 
 function ItemSheet({ item, role, suppliers, onClose, reload }) {
   const manage = role !== 'kitchen';
+  const canEdit = role === 'owner' || role === 'counter';
   const [tab, setTab] = useState('waste');
   const [qty, setQty] = useState('');
   const [note, setNote] = useState('');
@@ -121,7 +126,7 @@ function ItemSheet({ item, role, suppliers, onClose, reload }) {
       label="Action"
       value=${tab}
       onChange=${(v) => { setTab(v); setQty(''); setNote(''); }}
-      options=${[{ value: 'waste', label: 'Wasted' }, { value: 'count', label: 'Correct count' }, { value: 'edit', label: 'Edit' }, { value: 'history', label: 'History' }]}
+      options=${[{ value: 'waste', label: 'Wasted' }, { value: 'count', label: 'Correct count' }, ...(canEdit ? [{ value: 'edit', label: 'Edit' }] : []), { value: 'history', label: 'History' }]}
     />`}
     ${(tab === 'waste' || tab === 'count') &&
     html`<${Field} label=${tab === 'waste' ? `How much was wasted? (${item.unit})` : `How much is on the shelf? (${item.unit})`}>
@@ -235,6 +240,7 @@ function ToBuy({ items, suppliers, businessName }) {
 export function Stock({ me }) {
   const role = me.user.role;
   const manage = role !== 'kitchen';
+  const canEdit = role === 'owner' || role === 'counter';
   const stock = useData('/stock', 20000);
   const suppliers = useData(manage ? '/suppliers' : null);
   const [tab, setTab] = useState('items');
@@ -260,7 +266,7 @@ export function Stock({ me }) {
       <h1>Stock</h1>
       ${manage &&
       html`<div class="row">
-        <${Button} onClick=${() => setAdding(true)}>＋ Item<//>
+        ${canEdit && html`<${Button} onClick=${() => setAdding(true)}>＋ Item<//>`}
         <${Button} class="primary" disabled=${!items.length} onClick=${() => setBuying(true)}>🛒 Purchase<//>
       </div>`}
     </div>
@@ -288,10 +294,10 @@ export function Stock({ me }) {
       </ul>`}
     ${tab === 'buy' && html`<${ToBuy} items=${items} suppliers=${list} businessName=${me.settings.businessName} />`}
     ${tab === 'suppliers' &&
-    html`<${Button} onClick=${() => setSupplier({})}>＋ Supplier<//>
+    html`${canEdit && html`<${Button} onClick=${() => setSupplier({})}>＋ Supplier<//>`}
       <ul class="rows">
         ${list.map(
-          (s) => html`<li key=${s.id}><button type="button" class="row-main" onClick=${() => setSupplier(s)}>
+          (s) => html`<li key=${s.id}><button type="button" class="row-main" disabled=${!canEdit} onClick=${() => setSupplier(s)}>
             <span class="grow"><b>${s.name}</b><small>${s.phone || 'No number yet'}</small></span><i aria-hidden="true">›</i>
           </button></li>`
         )}

@@ -2,11 +2,14 @@
 const { createUser, checkPinFormat, hashPin } = require('./auth');
 const { DEFAULTS, saveSettings } = require('./settings');
 const { seedDemo } = require('./seed');
+const { seedOutlet, needsOutletSample } = require('./seed-outlet');
 
 const DEMO_PINS = [
   { role: 'Owner', pin: '111111' },
   { role: 'Counter', pin: '222222' },
   { role: 'Kitchen', pin: '333333' },
+  { role: 'Cashier', pin: '444444' },
+  { role: 'Waiter', pin: '555555' },
 ];
 
 async function bootstrap(db, { demo, env = {} }) {
@@ -28,6 +31,12 @@ async function bootstrap(db, { demo, env = {} }) {
       await q(`INSERT INTO brands (name, emoji) VALUES ('My Kitchen', '🍽️')`);
     });
     return;
+  }
+  // A sample install made before the restaurant screens existed gets examples for them too.
+  if (env.SAMPLE_DATA === '1') {
+    await db.tx(async (q) => {
+      if (await needsOutletSample(q)) await seedOutlet({ query: q, tx: (fn) => fn(q) });
+    });
   }
   // Forgotten PIN: set RESET_OWNER_PIN, restart, sign in, then remove the variable.
   if (env.RESET_OWNER_PIN) {

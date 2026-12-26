@@ -4,7 +4,7 @@ const { SOURCES, getSettings, saveSettings, parseSettings } = require('../settin
 const { checkPinFormat, hashPin, findUserByPin, createUser, startSession, endSession, limiter } = require('../auth');
 const { qrDataUrl } = require('../qr');
 
-const ROLES = ['owner', 'counter', 'kitchen'];
+const ROLES = ['owner', 'counter', 'kitchen', 'cashier', 'waiter'];
 
 module.exports = ({ api, db, config, allow }) => {
   const perDevice = limiter(5, 5 * 60e3);

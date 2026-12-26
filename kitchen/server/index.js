@@ -34,7 +34,7 @@ async function main() {
   const server = app.listen(port, env.HOST || '0.0.0.0', (err) => {
     if (err) throw err;
     console.log(`Kitchen app: http://localhost:${port}`);
-    if (demo) console.log('Demo mode with sample data. PINs: Owner 111111, Counter 222222, Kitchen 333333');
+    if (demo) console.log(`Demo mode with sample data. PINs: ${DEMO_PINS.map((d) => `${d.role} ${d.pin}`).join(', ')}`);
   });
 
   for (const signal of ['SIGINT', 'SIGTERM']) {

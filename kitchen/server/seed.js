@@ -1,7 +1,9 @@
 // Made-up sample data for the demo: two brands, stock, a week of sales and a live queue.
 const { DEFAULTS, APP_SOURCES, saveSettings } = require('./settings');
 const { createOrder, changeStatus, priceOrder } = require('./orders');
+const { share } = require('./pricing');
 const { todayIn, addDays } = require('./util');
+const { seedOutlet } = require('./seed-outlet');
 
 const SETTINGS = {
   ...DEFAULTS,
@@ -80,9 +82,9 @@ async function seedDemo(db) {
   const itemCost = {};
   for (const [name, unit, qty, min, rupees, supplier, expiresIn] of ITEMS) {
     const [row] = await db.query(
-      `INSERT INTO items (name, unit, qty, min_qty, cost, expiry, supplier_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [name, unit, qty, min, rupees * 100, expiresIn === null ? null : addDays(today, expiresIn), supplierIds[supplier]]
+      `INSERT INTO items (name, unit, qty, min_qty, cost, expiry, supplier_id, packing)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [name, unit, qty, min, rupees * 100, expiresIn === null ? null : addDays(today, expiresIn), supplierIds[supplier], name === 'Delivery boxes']
     );
     itemIds[name] = row.id;
     itemCost[name] = rupees * 100;
@@ -95,6 +97,7 @@ async function seedDemo(db) {
   }
 
   const dishes = [];
+  const recipes = new Map();
   for (const [brand, name, category, rupees, diet, emoji, recipe] of DISHES) {
     const [row] = await db.query(
       'INSERT INTO dishes (brand_id, name, category, price, diet, emoji) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
@@ -106,6 +109,7 @@ async function seedDemo(db) {
       cost += qty * itemCost[item];
     }
     dishes.push({ id: row.id, name, price: rupees * 100, cost: Math.round(cost) });
+    recipes.set(row.id, recipe);
   }
   const dish = (name) => dishes.find((d) => d.name === name).id;
 
@@ -121,7 +125,9 @@ async function seedDemo(db) {
         dish: pick(dishes),
         qty: 1 + Math.floor(random() * 2),
       }));
-      const money = priceOrder(lines.reduce((s, l) => s + l.dish.price * l.qty, 0), source, SETTINGS);
+      const amounts = lines.map((l) => l.dish.price * l.qty);
+      const money = priceOrder(amounts.reduce((a, b) => a + b, 0), source, SETTINGS);
+      const taxes = share(money.tax, amounts);
       const at = `${day}T${String(12 + Math.floor((n / count) * 10)).padStart(2, '0')}:15:00+05:30`;
       const customer = random() < 0.2 ? pick(CUSTOMERS) : ['', '', ''];
       const payment = APP_SOURCES.includes(source) ? 'app' : pick(['cash', 'upi', 'upi']);
@@ -131,13 +137,24 @@ async function seedDemo(db) {
          VALUES ($1,$2,$3,'done',$4,$5,$6,$7,$8,$9,$10,$11,$12,$2,TRUE,$12,$12) RETURNING id`,
         [n, day, source, ...customer, money.subtotal, money.tax, money.total, money.commission, payment, at]
       );
-      for (const l of lines) {
-        await db.query('INSERT INTO order_lines (order_id, dish_id, name, price, qty, cost) VALUES ($1,$2,$3,$4,$5,$6)', [
-          order.id, l.dish.id, l.dish.name, l.dish.price, l.qty, l.dish.cost,
-        ]);
+      for (const [i, l] of lines.entries()) {
+        await db.query(
+          `INSERT INTO order_lines (order_id, dish_id, name, price, qty, cost, gst_rate, tax, total)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [order.id, l.dish.id, l.dish.name, l.dish.price, l.qty, l.dish.cost,
+            money.tax ? SETTINGS.taxRate : 0, taxes[i], amounts[i] + taxes[i]]
+        );
+        for (const [item, qty] of Object.entries(recipes.get(l.dish.id))) {
+          await db.query(
+            `INSERT INTO stock_moves (item_id, kind, qty, value, order_id, day, created_at) VALUES ($1,'use',$2,$3,$4,$5,$6)`,
+            [itemIds[item], -qty * l.qty, Math.round(qty * l.qty * itemCost[item]), order.id, day, at]
+          );
+        }
       }
     }
   }
+
+  await seedOutlet(db);
 
   // Today's queue goes through the real rules, then gets back-dated so timers look busy.
   const live = [

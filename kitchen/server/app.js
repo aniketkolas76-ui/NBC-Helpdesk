@@ -61,6 +61,9 @@ function createApp({ db, config = {} }) {
   require('./routes/stock')(ctx);
   require('./routes/money')(ctx);
   require('./routes/public')(ctx);
+  require('./routes/pos')(ctx);
+  require('./routes/products')(ctx);
+  require('./routes/parties')(ctx);
 
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
   app.use('/api', api);

@@ -43,7 +43,9 @@ export function NewOrder({ me }) {
   }, [digits]);
 
   if (!menu.data) return html`<${Loading} error=${menu.error} retry=${menu.reload} />`;
-  const { brands, dishes } = menu.data;
+  // Restaurant-only brands are not offered for delivery.
+  const brands = menu.data.brands.filter((b) => b.inDelivery);
+  const dishes = menu.data.dishes.filter((d) => brands.some((b) => b.id === d.brandId));
   const byId = new Map(dishes.map((d) => [d.id, d]));
   const lines = Object.entries(cart)
     .map(([id, qty]) => ({ dish: byId.get(Number(id)), qty }))

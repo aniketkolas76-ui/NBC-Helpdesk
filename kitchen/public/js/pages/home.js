@@ -17,8 +17,14 @@ export function Home({ me }) {
 
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const { open, unpaid, low, expiring } = data;
+  const { open, unpaid, low, expiring, tables, parties } = data;
   const alerts = [
+    ...parties.map((p) => ({
+      tone: 'amber',
+      icon: '🎉',
+      text: `Party order for ${p.name} ${p.eventDate === data.today ? 'is today' : `on ${niceDay(p.eventDate)}`}`,
+      to: `parties?id=${p.id}`,
+    })),
     open.pending && { tone: 'amber', icon: '🌐', text: `${plural(open.pending, 'online order')} waiting to be accepted`, to: 'orders' },
     open.late && { tone: 'red', icon: '⏰', text: `${plural(open.late, 'order')} running late`, to: 'kitchen' },
     unpaid.n && { tone: 'amber', icon: '💰', text: `${plural(unpaid.n, 'finished order')} not paid · ${money(unpaid.total)}`, to: 'orders' },
@@ -47,6 +53,7 @@ export function Home({ me }) {
       <a class="stat" href="#/orders"><span>Orders today</span><b>${data.orders}</b></a>
       <a class="stat" href="#/kitchen"><span>In the kitchen</span><b>${open.cooking}</b></a>
       <a class="stat" href="#/kitchen"><span>Ready to hand over</span><b>${open.ready}</b></a>
+      ${tables.total > 0 && html`<a class="stat" href="#/pos"><span>Tables in use</span><b>${tables.busy} of ${tables.total}</b></a>`}
     </div>
     <h2>Needs your attention</h2>
     ${alerts.length

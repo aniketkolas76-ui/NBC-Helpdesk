@@ -1,4 +1,4 @@
-const { bad, str, num, int } = require('./util');
+const { bad, str, num, int, oneOf } = require('./util');
 
 const SOURCES = {
   walkin: 'Walk-in',
@@ -7,6 +7,9 @@ const SOURCES = {
   swiggy: 'Swiggy',
   zomato: 'Zomato',
   online: 'Online',
+  dinein: 'Dine-in',
+  takeaway: 'Takeaway',
+  party: 'Party order',
 };
 const APP_SOURCES = ['swiggy', 'zomato']; // the delivery app collects the money
 
@@ -25,6 +28,7 @@ const DEFAULTS = {
   lateRed: 25,
   timezone: 'Asia/Kolkata',
   onlineOrdering: false,
+  receiptWidth: 80,
   sources: {
     walkin: { commission: 0, charge: true },
     phone: { commission: 0, charge: true },
@@ -32,6 +36,9 @@ const DEFAULTS = {
     swiggy: { commission: 0, charge: false },
     zomato: { commission: 0, charge: false },
     online: { commission: 0, charge: true },
+    dinein: { commission: 0, charge: true },
+    takeaway: { commission: 0, charge: true },
+    party: { commission: 0, charge: true },
   },
 };
 
@@ -60,6 +67,7 @@ function parseSettings(body, current) {
   if (body.taxRate !== undefined) next.taxRate = num(body.taxRate, 'GST %', { max: 40 });
   if (body.taxIncluded !== undefined) next.taxIncluded = Boolean(body.taxIncluded);
   if (body.onlineOrdering !== undefined) next.onlineOrdering = Boolean(body.onlineOrdering);
+  if (body.receiptWidth !== undefined) next.receiptWidth = oneOf(Number(body.receiptWidth), 'receipt width', [58, 80]);
   if (body.lateAmber !== undefined) next.lateAmber = int(body.lateAmber, 'Amber minutes', { min: 1, max: 240 });
   if (body.lateRed !== undefined) next.lateRed = int(body.lateRed, 'Red minutes', { min: 1, max: 480 });
   if (next.lateRed <= next.lateAmber) throw bad('Red minutes must be more than amber minutes');

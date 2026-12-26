@@ -1,7 +1,7 @@
 // Home summary, orders, payments, bills and customer lookup.
 const { HttpError, str, int, oneOf, phone, date, todayIn, addDays } = require('../util');
 const { SOURCES, getSettings } = require('../settings');
-const { createOrder, rememberCustomer, changeStatus, withLines } = require('../orders');
+const { createOrder, giveInvoiceNumber, rememberCustomer, changeStatus, withLines } = require('../orders');
 const { upiFor } = require('../upi');
 
 const OPEN = `('pending','new','cooking','ready')`;
@@ -9,22 +9,26 @@ const STAFF_SOURCES = ['walkin', 'phone', 'whatsapp', 'swiggy', 'zomato'];
 const orderId = (req) => int(Number(req.params.id), 'Order', { min: 1 });
 
 module.exports = ({ api, db, allow }) => {
-  api.get('/orders', allow(), async (req, res) => {
+  api.get('/orders', allow('owner', 'counter', 'kitchen', 'cashier'), async (req, res) => {
     const s = await getSettings(db.query);
-    const kitchen = req.user.role === 'kitchen';
+    // The kitchen screen shows every ticket; the orders list is only the kitchen's own
+    // delivery and walk-in orders (table bills and parties have their own screens).
+    const kitchen = req.query.view === 'kitchen' || ['kitchen', 'cashier'].includes(req.user.role);
+    const direct = 'bill_id IS NULL AND party_id IS NULL';
     let orders;
     if (req.query.view === 'day' && !kitchen) {
       const day = req.query.day ? date(req.query.day) : todayIn(s.timezone);
-      orders = await db.query('SELECT * FROM orders WHERE day = $1 ORDER BY id DESC', [day]);
+      orders = await db.query(`SELECT * FROM orders WHERE day = $1 AND ${direct} ORDER BY id DESC`, [day]);
     } else {
       // Oldest first: the order that has waited longest is at the top.
       // Counter staff also keep seeing finished orders until they are paid.
       const where = kitchen
         ? `status IN ('new','cooking','ready')`
-        : `status IN ${OPEN} OR (status = 'done' AND payment IS NULL)`;
+        : `${direct} AND (status IN ${OPEN} OR (status = 'done' AND payment IS NULL))`;
       orders = await db.query(`SELECT * FROM orders WHERE ${where} ORDER BY id`);
     }
-    res.json({ now: new Date().toISOString(), today: todayIn(s.timezone), orders: await withLines(db.query, orders, req.user.role) });
+    const view = kitchen ? 'kitchen' : req.user.role;
+    res.json({ now: new Date().toISOString(), today: todayIn(s.timezone), orders: await withLines(db.query, orders, view) });
   });
 
   api.post('/orders', allow('owner', 'counter'), async (req, res) => {
@@ -59,20 +63,24 @@ module.exports = ({ api, db, allow }) => {
   api.patch('/orders/:id/pay', allow('owner', 'counter'), async (req, res) => {
     const s = await getSettings(db.query);
     const payment = req.body.payment ? oneOf(req.body.payment, 'payment type', ['cash', 'upi', 'card', 'app']) : null;
-    const rows = await db.query(
-      `UPDATE orders SET payment = $1,
-         paid_at = CASE WHEN $2 THEN now() END,
-         paid_day = $3
-       WHERE id = $4 AND status <> 'cancelled' RETURNING id`,
-      [payment, Boolean(payment), payment ? todayIn(s.timezone) : null, orderId(req)]
-    );
-    if (!rows.length) throw new HttpError(409, 'This order cannot be marked as paid');
+    const id = orderId(req);
+    await db.tx(async (q) => {
+      const [order] = await q(
+        `UPDATE orders SET payment = $1,
+           paid_at = CASE WHEN $2 THEN now() END,
+           paid_day = $3
+         WHERE id = $4 AND status <> 'cancelled' AND bill_id IS NULL AND party_id IS NULL RETURNING *`,
+        [payment, Boolean(payment), payment ? todayIn(s.timezone) : null, id]
+      );
+      if (!order) throw new HttpError(409, 'This order cannot be marked as paid');
+      if (payment && payment !== 'app') await giveInvoiceNumber(q, order);
+    });
     res.json({ ok: true });
   });
 
   api.get('/orders/:id/bill', allow('owner', 'counter'), async (req, res) => {
     const s = await getSettings(db.query);
-    const [row] = await db.query('SELECT * FROM orders WHERE id = $1', [orderId(req)]);
+    const [row] = await db.query('SELECT * FROM orders WHERE id = $1 AND bill_id IS NULL AND party_id IS NULL', [orderId(req)]);
     if (!row) throw new HttpError(404, 'Order not found');
     const [order] = await withLines(db.query, [row], req.user.role);
     res.json({
@@ -86,12 +94,13 @@ module.exports = ({ api, db, allow }) => {
         fssai: s.fssai,
         taxRate: s.taxRate,
         taxIncluded: s.taxIncluded,
+        receiptWidth: s.receiptWidth,
       },
       upi: row.payment ? null : await upiFor(s, row),
     });
   });
 
-  api.get('/customers/:phone', allow('owner', 'counter'), async (req, res) => {
+  api.get('/customers/:phone', allow('owner', 'counter', 'cashier'), async (req, res) => {
     const number = phone(req.params.phone, { required: true });
     const [customer] = await db.query('SELECT name, address FROM customers WHERE phone = $1', [number]);
     if (!customer) return res.json(null);
@@ -110,6 +119,7 @@ module.exports = ({ api, db, allow }) => {
       `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS sales FROM orders WHERE day = $1 AND ${counted}`,
       [today]
     );
+    const [{ returned }] = await db.query('SELECT COALESCE(SUM(amount), 0) AS returned FROM refunds WHERE day = $1', [today]);
     const [open] = await db.query(
       `SELECT COUNT(*) FILTER (WHERE status = 'pending') AS pending,
               COUNT(*) FILTER (WHERE status IN ('new','cooking')) AS cooking,
@@ -119,7 +129,19 @@ module.exports = ({ api, db, allow }) => {
       [s.lateRed]
     );
     const [unpaid] = await db.query(
-      `SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS total FROM orders WHERE status = 'done' AND payment IS NULL`
+      `SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS total FROM orders
+       WHERE status = 'done' AND payment IS NULL AND bill_id IS NULL AND party_id IS NULL`
+    );
+    const [tables] = await db.query(
+      `SELECT (SELECT COUNT(*) FROM dining_tables WHERE active) AS total,
+              (SELECT COUNT(*) FROM bills WHERE status = 'open' AND table_id IS NOT NULL) AS busy`
+    );
+    const parties = await db.query(
+      `SELECT p.id, p.customer_name AS name, p.event_date AS "eventDate" FROM party_orders p
+       WHERE p.status = 'confirmed' AND p.event_date BETWEEN $1 AND $2
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.party_id = p.id AND o.status <> 'cancelled')
+       ORDER BY p.event_date, p.id LIMIT 5`,
+      [today, addDays(today, 2)]
     );
     const low = await db.query(
       `SELECT name, qty, unit FROM items WHERE active AND (qty <= 0 OR qty <= min_qty AND min_qty > 0) ORDER BY qty / NULLIF(min_qty, 0) NULLS FIRST LIMIT 8`
@@ -129,6 +151,6 @@ module.exports = ({ api, db, allow }) => {
       [addDays(today, 3)]
     );
     const [{ dishes }] = await db.query('SELECT COUNT(*) AS dishes FROM dishes WHERE active');
-    res.json({ today, orders: day.orders, sales: day.sales, open, unpaid, low, expiring, dishes });
+    res.json({ today, orders: day.orders, sales: day.sales - returned, open, unpaid, tables, parties, low, expiring, dishes });
   });
 };

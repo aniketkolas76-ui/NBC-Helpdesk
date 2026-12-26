@@ -335,17 +335,75 @@ nav em { position: absolute; top: 6px; left: calc(50% + 8px); min-width: 20px; p
 .receipt tfoot tr:first-child td { border-top: 1px dashed #b8a99a; }
 .receipt .grand td { font-size: 1.15rem; font-weight: 800; }
 
+/* ---------- restaurant ---------- */
+.floor { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+.table { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 112px; padding: 10px 6px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); text-align: center; }
+.table b { font-size: 1.3rem; }
+.table span { color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.table strong { font-size: 1.05rem; }
+.table.busy { background: var(--orange-soft); border-color: var(--orange); }
+.table.ready { background: var(--green-soft); border-color: var(--green); }
+.till { display: grid; gap: 12px; }
+.till > * { min-width: 0; }
+.till .side { display: none; }
+.till .dish small { font-size: 0.75rem; }
+.find { flex-wrap: nowrap; align-items: flex-end; }
+.find .search { margin: 0; }
+.find .field { margin: 10px 0; }
+.cart-lines li span small, .rows .grow small { display: block; }
+.sum .due { font-size: 1.4rem; }
+.till-bar .btn { white-space: nowrap; }
+.move { width: auto; flex: 1; }
+video.scan { width: 100%; max-height: 55vh; border-radius: var(--radius); background: #000; }
+.party-row { display: grid; grid-template-columns: 1fr 72px 82px 44px; gap: 6px; align-items: end; margin: 8px 0; }
+.party-row label { color: var(--muted); font-size: 0.75rem; }
+.party-row input, .party-row select { font-size: 1rem; color: var(--ink); }
+.row > .btn { min-width: max-content; }
+.rows .right { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+.scroll table td, .scroll table th { white-space: nowrap; }
+.scroll table td:first-child { white-space: normal; min-width: 120px; }
+@media (min-width: 900px) {
+  .till { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+  .till .side { display: block; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  .till .side .card:first-child { margin-top: 0; }
+  .till-bar { display: none; }
+}
+@media (max-width: 430px) {
+  nav a { font-size: 0.7rem; }
+  nav em { left: calc(50% + 3px); }
+  .party-row { grid-template-columns: 1fr 1fr 44px; }
+  .party-row select { grid-column: 1 / -1; }
+}
+
+/* ---------- receipt extras ---------- */
+.receipt.narrow { max-width: 230px; font-size: 0.8rem; }
+.receipt td small { display: block; font-size: 0.8em; }
+.receipt .gst { margin-top: 6px; font-size: 0.8em; }
+.receipt .gst th, .receipt .gst td { text-align: right; padding: 1px 0 1px 4px; white-space: nowrap; }
+.receipt .gst th:first-child, .receipt .gst td:first-child { text-align: left; padding-left: 0; }
+
 @media print {
   body { background: #fff; }
   nav, .top, .toasts, .no-print, .center .row { display: none !important; }
   .shell { padding: 0; }
-  /* With a bill open, print the bill and nothing else. */
-  .shell:has(.receipt) > :not(.backdrop) { display: none !important; }
-  .backdrop { position: static; display: block; background: none; }
-  .sheet { max-height: none; max-width: none; display: block; background: #fff; }
-  .sheet > header, .sheet-body > :not(.receipt) { display: none !important; }
-  .sheet-body { overflow: visible; padding: 0; }
+  /* With a bill on screen, print the bill and nothing else, wherever it sits. */
+  body:has(.receipt) .toasts,
+  body:has(.receipt) #app *:not(:has(.receipt)):not(.receipt):not(.receipt *) { display: none !important; }
+  body:has(.receipt) #app :has(.receipt) {
+    display: block !important;
+    position: static !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
   .receipt { width: 72mm; max-width: none; margin: 0; border: 0; padding: 0; color: #000; }
+  .receipt.narrow { width: 48mm; max-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

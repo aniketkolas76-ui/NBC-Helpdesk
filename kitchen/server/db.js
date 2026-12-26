@@ -25,7 +25,9 @@ async function openDb({ url, dir } = {}) {
         const client = await pool.connect();
         try {
           await client.query('BEGIN');
-          const result = await fn(run(client));
+          const q = run(client);
+          q.exec = (sql) => client.query(sql); // several statements at once
+          const result = await fn(q);
           await client.query('COMMIT');
           return result;
         } catch (err) {
@@ -51,14 +53,34 @@ async function openDb({ url, dir } = {}) {
   const run = (client) => async (sql, params = []) => (await client.query(sql, params)).rows;
   return {
     query: run(lite),
-    tx: (fn) => lite.transaction((t) => fn(run(t))),
+    tx: (fn) =>
+      lite.transaction((t) => {
+        const q = run(t);
+        q.exec = (sql) => t.exec(sql);
+        return fn(q);
+      }),
     exec: (sql) => lite.exec(sql),
     close: () => lite.close(),
   };
 }
 
+// schema.sql is the first version of the database. Each file in migrations/ is applied
+// once, in order, inside one transaction, so an upgrade either happens fully or not at all.
 async function migrate(db) {
-  await db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  const read = (...parts) => fs.readFileSync(path.join(__dirname, ...parts), 'utf8');
+  await db.exec(read('schema.sql'));
+  await db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INT PRIMARY KEY)');
+  const files = fs.readdirSync(path.join(__dirname, 'migrations')).sort();
+  await db.tx(async (q) => {
+    await q('SELECT pg_advisory_xact_lock(727201)'); // two servers starting at once take turns
+    const [{ version }] = await q('SELECT COALESCE(MAX(version), 1) AS version FROM schema_version');
+    for (const file of files) {
+      const number = Number.parseInt(file, 10);
+      if (number <= version) continue;
+      await q.exec(read('migrations', file));
+      await q('INSERT INTO schema_version (version) VALUES ($1)', [number]);
+    }
+  });
 }
 
 module.exports = { openDb, migrate };
