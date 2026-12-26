@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { openDb, migrate } = require('../server/db');
 const { bootstrap } = require('../server/bootstrap');
+const { findUserByPin } = require('../server/auth');
 const { createApp } = require('../server/app');
 
 const OWNER = '482915';
@@ -69,6 +70,20 @@ test('first run refuses a missing or easy owner PIN', async () => {
   await migrate(fresh);
   await assert.rejects(bootstrap(fresh, { demo: false, env: {} }), /OWNER_PIN/);
   await assert.rejects(bootstrap(fresh, { demo: false, env: { OWNER_PIN: '123456' } }), /easy/);
+  await fresh.close();
+});
+
+test('sample data can fill a real install, with no demo PINs', async () => {
+  const fresh = await openDb({});
+  await migrate(fresh);
+  await bootstrap(fresh, { demo: false, env: { OWNER_PIN: OWNER, SAMPLE_DATA: '1' } });
+  const count = async (table) => (await fresh.query(`SELECT COUNT(*) AS n FROM ${table}`))[0].n;
+  assert.equal(await count('users'), 1);
+  assert.equal(await count('brands'), 2);
+  assert.equal(await count('dishes'), 12);
+  assert.ok((await count('orders')) > 50);
+  assert.equal(await findUserByPin(fresh.query, '111111'), null);
+  assert.equal((await findUserByPin(fresh.query, OWNER)).role, 'owner');
   await fresh.close();
 });
 

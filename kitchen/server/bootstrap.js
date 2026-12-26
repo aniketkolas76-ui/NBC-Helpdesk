@@ -19,9 +19,14 @@ async function bootstrap(db, { demo, env = {} }) {
     }
     if (!env.OWNER_PIN) throw new Error('First run: set OWNER_PIN to a 6-digit number only you know.');
     checkPinFormat(env.OWNER_PIN);
-    await saveSettings(db.query, DEFAULTS);
-    await db.query(`INSERT INTO brands (name, emoji) VALUES ('My Kitchen', '🍽️')`);
-    await createUser(db.query, { name: 'Owner', role: 'owner', pin: env.OWNER_PIN });
+    // All or nothing, so a start that fails halfway can simply be retried.
+    await db.tx(async (q) => {
+      await createUser(q, { name: 'Owner', role: 'owner', pin: env.OWNER_PIN });
+      // SAMPLE_DATA=1 fills an empty install with made-up data to look around, behind your own PIN.
+      if (env.SAMPLE_DATA === '1') return seedDemo({ query: q, tx: (fn) => fn(q) });
+      await saveSettings(q, DEFAULTS);
+      await q(`INSERT INTO brands (name, emoji) VALUES ('My Kitchen', '🍽️')`);
+    });
     return;
   }
   // Forgotten PIN: set RESET_OWNER_PIN, restart, sign in, then remove the variable.

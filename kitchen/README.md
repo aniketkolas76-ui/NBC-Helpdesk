@@ -7,7 +7,7 @@ It is separate from the helpdesk in the rest of this repository and shares no co
 
 ## Try it in two minutes
 
-Needs Node 20.12 or newer.
+Needs Node 20.12 to 24.
 
 ```bash
 cd kitchen
@@ -46,6 +46,7 @@ Real use needs a place to keep data and an owner PIN. There are no default PINs.
 1. Create a Postgres database (for example a project on [Neon](https://neon.tech)) and copy its connection string.
 2. On Render, create a **Web Service** from this repository with:
    - Root Directory: `kitchen`
+   - Region: the one nearest your database (Singapore for India)
    - Build command: `npm ci`
    - Start command: `npm start`
    - Health check path: `/health`
@@ -71,6 +72,16 @@ npm start
 
 Other devices open `http://<that computer's IP address>:4100`. **Back up the `data` folder.**
 Customers outside your Wi-Fi cannot use the order link this way.
+
+### Look around with sample data first
+
+Add `SAMPLE_DATA=1` next to `OWNER_PIN` before the first start. The empty database is filled with
+the sample kitchen, and only your PIN signs in (there are no public demo PINs). Changing it later
+has no effect.
+
+To start for real, create a new database, point `DATABASE_URL` at it and remove `SAMPLE_DATA`.
+
+Do not use `npm run demo` on a small free web plan: its built-in database needs about 750 MB of memory.
 
 ### First things to set up
 
