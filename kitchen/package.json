@@ -1,0 +1,24 @@
+{
+  "name": "kitchen-mate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloud kitchen and store management MVP",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node server/index.js --demo",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "express": "^5.3.0",
+    "htm": "^3.1.1",
+    "pg": "^8.23.1",
+    "preact": "^10.29.8",
+    "qrcode": "^1.5.4"
+  }
+}
